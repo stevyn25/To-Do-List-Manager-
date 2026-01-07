@@ -1,0 +1,85 @@
+version: '3.8'
+
+services:
+  # --- 1. DATABASE SERVICE ---
+  mysql-server:
+    image: mysql:8.0
+    container_name: uas_mysql_db
+    platform: linux/amd64
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - uas-network
+    # Healthcheck: Memastikan DB sudah siap sebelum service lain jalan
+    healthcheck:
+      test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+  # --- 2. AUTH SERVICE ---
+  auth-service:
+    build: ./auth-service
+    container_name: uas_auth
+    restart: on-failure
+    ports:
+      - "3001:3001"
+    environment:
+      # PERHATIAN: Di dalam Docker, localhost itu dirinya sendiri.
+      # Untuk panggil DB, kita pakai nama servicenya: "mysql-server"
+      - DB_HOST=mysql-server 
+      - DB_USER=root
+      - DB_PASS=rootpassword
+      - DB_NAME=db_auth
+      - JWT_SECRET=rahasia_super_negara_api
+      - PORT=3001
+    depends_on:
+      mysql-server:
+        condition: service_healthy
+    networks:
+      - uas-network
+
+  # --- 3. TASK SERVICE ---
+  task-service:
+    build: ./task-service
+    container_name: uas_task
+    restart: on-failure
+    ports:
+      - "3002:3002"
+    environment:
+      - DB_HOST=mysql-server
+      - DB_USER=root
+      - DB_PASS=rootpassword
+      - DB_NAME=db_project
+      - JWT_SECRET=rahasia_super_negara_api
+      - PORT=3002
+    depends_on:
+      mysql-server:
+        condition: service_healthy
+    networks:
+      - uas-network
+      
+  # --- 4. FRONTEND SERVICE ---
+  frontend-service:
+    build: ./frontend-service
+    container_name: uas_frontend
+    restart: on-failure
+    ports:
+      - "3000:80" # Akses di browser via localhost:3000
+    depends_on:
+      - auth-service
+      - task-service
+volumes:
+  mysql_data:
+
+networks:
+  uas-network:
+    driver: bridge
+
+# ... service task-service di atas ...
+
